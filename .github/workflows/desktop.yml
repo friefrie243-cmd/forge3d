@@ -1,0 +1,34 @@
+# Builds the Windows installer (NSIS .exe and .msi) on GitHub's free Windows runners and publishes it
+# as a public GitHub Release, so anyone can download it without a GitHub account.
+name: Windows desktop build
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+concurrency: { group: desktop, cancel-in-progress: true }
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with: { workspaces: src-tauri }
+      - run: npm install
+      - run: npx tauri icon public/icon.svg
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: v__VERSION__
+          releaseName: Forge3D v__VERSION__
+          releaseBody: |
+            Windows installer for Forge3D. Download `Forge3D_*_x64-setup.exe` and run it.
+            Generation runs on remote Hugging Face GPUs; nothing heavy runs on your PC.
+            Windows may show a SmartScreen warning because the installer is not code-signed: choose "More info", then "Run anyway".
+          releaseDraft: false
+          prerelease: false

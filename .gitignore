@@ -1,0 +1,11 @@
+node_modules
+dist
+src-tauri/target
+src-tauri/gen
+*.log
+.DS_Store
+public/LICENSE-Hunyuan3D-2.1.txt
+public/Notice-Hunyuan3D-2.1.txt
+src-tauri/icons
+src-tauri/Cargo.lock
+package-lock.json
