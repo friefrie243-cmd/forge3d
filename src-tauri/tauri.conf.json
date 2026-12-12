@@ -28,7 +28,6 @@
   "bundle": {
     "active": true,
     "targets": ["nsis", "msi"],
-    "category": "Graphics",
     "shortDescription": "Image to textured 3D models",
     "longDescription": "Turn a reference image into a textured, game-ready 3D model. Generation runs on remote Hugging Face GPUs using Tencent Hunyuan 3D 2.1.",
     "copyright": "Forge3D. Uses Tencent Hunyuan 3D 2.1 under the Tencent Hunyuan 3D 2.1 Community License.",
