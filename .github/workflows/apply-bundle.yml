@@ -1,0 +1,35 @@
+# Applies a source update uploaded as incoming/bundle.b64 (a base64 tar.gz of changed files),
+# commits the unpacked files, then starts the website and Windows builds.
+name: Apply source bundle
+on:
+  push:
+    branches: [main]
+    paths: ['incoming/bundle.b64']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack and commit
+        run: |
+          test -f incoming/bundle.b64
+          base64 -d incoming/bundle.b64 > /tmp/bundle.tgz
+          sha256sum /tmp/bundle.tgz
+          tar tzf /tmp/bundle.tgz | grep -E '^(\.github/|/|\.\./)' && { echo "refusing paths outside the source tree"; exit 1; } || true
+          tar xzf /tmp/bundle.tgz
+          git rm -q -r incoming
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Apply source bundle"
+          git push
+      - name: Start website and Windows builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run desktop.yml --ref main
+          gh workflow run pages.yml --ref main
