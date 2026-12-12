@@ -8,10 +8,12 @@ export interface AppSettings {
   spaceUrl: string; // which Hunyuan3D 2.1 Space to use
   defaults: GenerationSettings;
   exportName: 'name' | 'name-date';
+  engine: 'cloud' | 'local'; // where to generate; 'local' only in the Windows app
+  localKeepLoaded: boolean; // keep the local model in memory for 5 minutes after a generation
 }
 
 const KEY = 'forge3d.settings.v1';
-const initial: AppSettings = { hfToken: '', spaceUrl: OFFICIAL_SPACE, defaults: DEFAULT_SETTINGS, exportName: 'name' };
+const initial: AppSettings = { hfToken: '', spaceUrl: OFFICIAL_SPACE, defaults: DEFAULT_SETTINGS, exportName: 'name', engine: 'cloud', localKeepLoaded: false };
 
 function load(): AppSettings {
   try {

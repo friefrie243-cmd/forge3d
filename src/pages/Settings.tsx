@@ -3,6 +3,8 @@ import { OFFICIAL_SPACE, settingsStore, useSettings } from '../lib/settings';
 import { DEFAULT_SETTINGS } from '../engine/types';
 import { db } from '../lib/db';
 import { fmtBytes } from '../lib/model';
+import { isDesktop } from '../lib/download';
+import { cancelSetup, openLocalFolder, refreshLocal, startSetup, useLocal } from '../lib/local';
 
 export function SettingsPage() {
   const s = useSettings();
@@ -34,6 +36,8 @@ export function SettingsPage() {
   return (
     <div className="page narrow">
       <h1 className="page-title">Settings</h1>
+
+      {isDesktop() && <ThisPC />}
 
       <section className="card-section">
         <h2>Hugging Face connection</h2>
@@ -83,5 +87,76 @@ export function SettingsPage() {
         <p>{usage.usage !== undefined ? `${fmtBytes(usage.usage)} used${usage.quota ? ` of about ${fmtBytes(usage.quota)} available to this app` : ''}.` : 'Usage unavailable.'}</p>
       </section>
     </div>
+  );
+}
+
+function ThisPC() {
+  const s = useSettings();
+  const { info, setup } = useLocal();
+  useEffect(() => {
+    void refreshLocal();
+  }, []);
+  const pct = setup.bar && setup.bar.total ? Math.min(100, (setup.bar.done / setup.bar.total) * 100) : null;
+  const lowDisk = info?.free_bytes != null && !info.installed && info.free_bytes < 22e9;
+  return (
+    <section className="card-section" id="this-pc">
+      <h2>This PC (unlimited local generation)</h2>
+      <p>
+        Generates 3D shapes with Tencent Hunyuan3D 2.1 on your own NVIDIA GPU: no account, no daily limit. The generator starts only when you press
+        Generate and closes when the model is done, so your GPU is free the rest of the time. Local mode makes untextured shapes; texturing needs
+        about 21 GB of GPU memory, so textured models still use the Cloud GPU.
+      </p>
+      <p className="note">
+        Needs an NVIDIA GPU with 8 GB or more and an up-to-date driver. One-time setup downloads about 15 GB (private Python, PyTorch with CUDA,
+        the 7.4 GB shape model) into {info?.root ?? 'the app’s local data folder'}. Nothing else on your PC is changed.
+      </p>
+      {info?.installed && !setup.running && (
+        <p className="ok">
+          Ready{info.ready?.gpu ? ` on ${info.ready.gpu}` : ''}
+          {info.ready?.vram ? ` (${(info.ready.vram / 2 ** 30).toFixed(1)} GB)` : ''}. Choose “This PC” on the Generate page.
+        </p>
+      )}
+      {info?.free_bytes != null && <p className={lowDisk ? 'err' : 'note'}>Free space on that drive: {fmtBytes(info.free_bytes)}{lowDisk ? ' (about 22 GB needed)' : ''}.</p>}
+
+      {setup.running && (
+        <div className="setup-progress">
+          <p>
+            <strong>
+              Step {setup.step ?? 0} of {setup.total ?? 7}:
+            </strong>{' '}
+            {setup.label}
+          </p>
+          {setup.bar && (
+            <>
+              <div className="bar">
+                <div style={{ width: `${pct ?? 0}%` }} />
+              </div>
+              <small>
+                {setup.bar.label}: {fmtBytes(setup.bar.done)} of {fmtBytes(setup.bar.total)}
+              </small>
+            </>
+          )}
+          <pre className="setup-log">{setup.log.slice(-6).join('\n')}</pre>
+          <p className="note">You can keep using the app. Closing the app stops setup; running it again resumes downloads where they stopped.</p>
+        </div>
+      )}
+      {setup.error && !setup.running && <p className="err">Setup stopped: {setup.error}</p>}
+      {setup.finished && !setup.running && !setup.error && <p className="ok">Setup finished.</p>}
+
+      <div className="row">
+        {!setup.running ? (
+          <button className="btn primary small" onClick={() => void startSetup()} disabled={info ? !info.supported : true}>
+            {info?.installed ? 'Repair / update' : setup.error ? 'Retry setup' : 'Set up this PC'}
+          </button>
+        ) : (
+          <button className="btn danger small" onClick={() => void cancelSetup()}>Cancel setup</button>
+        )}
+        <button className="btn ghost small" onClick={() => void openLocalFolder()}>Open folder</button>
+      </div>
+      <label className="check">
+        <input type="checkbox" checked={s.localKeepLoaded} onChange={(e) => settingsStore.set({ localKeepLoaded: e.target.checked })} />
+        <span>Keep the model loaded for 5 minutes after a generation (faster back-to-back generations, but holds GPU and RAM meanwhile)</span>
+      </label>
+    </section>
   );
 }

@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { QUALITY_PRESETS, type GenerationSettings, type Quality } from '../engine/types';
 import { Viewer } from '../components/Viewer';
 import { AssetPanel } from '../components/AssetPanel';
-import { useSettings } from '../lib/settings';
+import { settingsStore, useSettings } from '../lib/settings';
+import { isDesktop } from '../lib/download';
+import { refreshLocal, useLocal } from '../lib/local';
 import { cancelJob, clearJob, runJob, useJob } from '../lib/useJob';
 
 const ACCEPT = ['image/png', 'image/jpeg', 'image/webp'];
@@ -26,6 +28,13 @@ export function Generate() {
   const input = useRef<HTMLInputElement>(null);
   const busy = !!job && ['uploading', 'queued', 'running', 'downloading'].includes(job.update.phase);
   const hasToken = !!app.hfToken.trim();
+  const desktop = isDesktop();
+  const local = desktop && app.engine === 'local';
+  const { info: localInfo } = useLocal();
+  useEffect(() => {
+    if (desktop) void refreshLocal();
+  }, [desktop]);
+  const textured = s.textured && !local;
 
   useEffect(() => {
     if (!file) return setPreview(null);
@@ -54,7 +63,11 @@ export function Generate() {
 
   async function start() {
     if (!file) return;
-    if (s.textured && !hasToken) {
+    if (local && !localInfo?.installed) {
+      setProblem('Generating on this PC needs a one-time setup. Open Settings, This PC, and press Set up.');
+      return;
+    }
+    if (textured && !hasToken) {
       setProblem('Textured models need your free Hugging Face account connected in Settings. Anonymous GPU time (2 minutes a day) is too short for texturing.');
       return;
     }
@@ -110,13 +123,36 @@ export function Generate() {
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Tactical rifle" maxLength={80} />
         </label>
 
+        {desktop && (
+          <div className="field">
+            <span>Generate on</span>
+            <div className="seg wide">
+              <button className={!local ? 'on' : ''} disabled={busy} onClick={() => settingsStore.set({ engine: 'cloud' })}>Cloud GPU (free, daily limit)</button>
+              <button className={local ? 'on' : ''} disabled={busy} onClick={() => settingsStore.set({ engine: 'local' })}>This PC (unlimited)</button>
+            </div>
+            <small>
+              {local
+                ? localInfo?.installed
+                  ? `Runs on your ${localInfo.ready?.gpu ?? 'NVIDIA GPU'}. The generator starts when you press Generate and stops when it finishes.`
+                  : 'Not set up yet. One-time setup in Settings, This PC (about 15 GB download).'
+                : 'Runs on Hugging Face ZeroGPU under your account’s daily allowance.'}
+            </small>
+          </div>
+        )}
+
         <div className="field">
           <span>Output</span>
           <div className="seg wide">
-            <button className={s.textured ? 'on' : ''} onClick={() => setS({ ...s, textured: true })}>Textured (PBR)</button>
-            <button className={!s.textured ? 'on' : ''} onClick={() => setS({ ...s, textured: false })}>Geometry only</button>
+            <button className={textured ? 'on' : ''} disabled={local} onClick={() => setS({ ...s, textured: true })}>Textured (PBR)</button>
+            <button className={!textured ? 'on' : ''} onClick={() => setS({ ...s, textured: false })}>Geometry only</button>
           </div>
-          <small>{s.textured ? 'Shape, then PBR textures: base color, metallic, roughness. About 2 minutes of GPU time.' : 'Untextured mesh. About 20 seconds of GPU time.'}</small>
+          <small>
+            {local
+              ? 'This PC makes untextured shapes. Hunyuan3D texturing needs about 21 GB of GPU memory; switch to Cloud GPU for textured models.'
+              : textured
+                ? 'Shape, then PBR textures: base color, metallic, roughness. About 2 minutes of GPU time.'
+                : 'Untextured mesh. About 20 seconds of GPU time.'}
+          </small>
         </div>
 
         <div className="field">
@@ -128,7 +164,7 @@ export function Generate() {
               </button>
             ))}
           </div>
-          <small>{q === 'custom' ? 'Custom values set in Advanced.' : `${s.steps} steps, mesh resolution ${s.octreeResolution}. Higher costs more GPU time.`}</small>
+          <small>{q === 'custom' ? 'Custom values set in Advanced.' : `${s.steps} steps, mesh resolution ${s.octreeResolution}. Higher takes longer${local ? '' : ' and uses more GPU time'}.`}</small>
         </div>
 
         <button className="disclosure" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)}>
@@ -153,14 +189,19 @@ export function Generate() {
                 <span>Random</span>
               </label>
             </div>
-            <p className="note">Texture settings (number of views, map resolution) are fixed by the GPU Space and cannot be changed from here.</p>
+            {!local && <p className="note">Texture settings (number of views, map resolution) are fixed by the GPU Space and cannot be changed from here.</p>}
           </div>
         )}
 
-        {!hasToken && (
+        {!hasToken && !local && (
           <div className="callout">
             <strong>Connect Hugging Face for textured models.</strong> Generation runs on Hugging Face's free GPUs under your own free account: 5 GPU-minutes a day, about 2 textured models.{' '}
             <a href="#settings">Connect in Settings</a>
+          </div>
+        )}
+        {local && localInfo && !localInfo.installed && (
+          <div className="callout">
+            <strong>Set up this PC once.</strong> Forge3D downloads a private Python, PyTorch and the Hunyuan3D 2.1 shape model (about 15 GB in total) into its own folder. <a href="#settings">Open Settings</a>
           </div>
         )}
         {problem && <div className="callout warn">{problem}</div>}
@@ -196,22 +237,34 @@ function JobStatus() {
   const elapsed = Math.round((Date.now() - job.startedAt) / 1000);
   const onGpu = job.runningSince ? Math.round((Date.now() - job.runningSince) / 1000) : 0;
   const steps = useMemo(
-    () => [
-      { id: 'uploading', label: 'Upload' },
-      { id: 'queued', label: 'Waiting for GPU' },
-      { id: 'running', label: job.textured ? 'Shape + texture' : 'Shape' },
-      { id: 'downloading', label: 'Download' },
-      { id: 'done', label: 'Saved' },
-    ],
-    [job.textured],
+    () =>
+      job.engine === 'local'
+        ? [
+            { id: 'queued', label: 'Load model' },
+            { id: 'running', label: 'Shape' },
+            { id: 'downloading', label: 'Mesh cleanup' },
+            { id: 'done', label: 'Saved' },
+          ]
+        : [
+            { id: 'uploading', label: 'Upload' },
+            { id: 'queued', label: 'Waiting for GPU' },
+            { id: 'running', label: job.textured ? 'Shape + texture' : 'Shape' },
+            { id: 'downloading', label: 'Download' },
+            { id: 'done', label: 'Saved' },
+          ],
+    [job.textured, job.engine],
   );
   const order = steps.map((x) => x.id);
   const cur = order.indexOf(u.phase);
   const failed = u.phase === 'error' || u.phase === 'cancelled';
   let detail = '';
-  if (u.phase === 'queued') detail = u.position !== undefined ? `Position ${u.position + 1} of ${u.queueSize ?? '?'} in the GPU queue${u.eta ? ` · server estimate ${Math.round(u.eta)} s` : ''}` : 'Joining the GPU queue';
-  if (u.phase === 'running') detail = `On the GPU for ${onGpu} s${u.eta ? ` · server estimate ${Math.round(u.eta)} s` : ''}`;
-  if (u.phase === 'downloading') detail = 'Fetching the model files';
+  if (job.engine === 'local') {
+    if (u.phase === 'queued') detail = `Preparing · ${elapsed} s`;
+    if (u.phase === 'running') detail = `On your GPU for ${onGpu} s`;
+    if (u.phase === 'downloading') detail = 'Finishing the mesh';
+  } else if (u.phase === 'queued') detail = u.position !== undefined ? `Position ${u.position + 1} of ${u.queueSize ?? '?'} in the GPU queue${u.eta ? ` · server estimate ${Math.round(u.eta)} s` : ''}` : 'Joining the GPU queue';
+  else if (u.phase === 'running') detail = `On the GPU for ${onGpu} s${u.eta ? ` · server estimate ${Math.round(u.eta)} s` : ''}`;
+  else if (u.phase === 'downloading') detail = 'Fetching the model files';
   if (u.phase === 'uploading') detail = 'Sending the image';
   if (u.phase === 'done') detail = `Finished in ${elapsed} s and saved to My Assets`;
 

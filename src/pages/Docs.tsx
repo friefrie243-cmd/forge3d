@@ -24,6 +24,14 @@ export function Docs() {
         <li>Geometry-only jobs cost about 20 s of GPU time.</li>
       </ul>
 
+      <h2>Unlimited generation on your own PC (Windows app)</h2>
+      <p>
+        The Windows app can also run Hunyuan3D 2.1 shape generation on your own NVIDIA GPU (8 GB or more). Set it up once in Settings, This PC
+        (about 15 GB download), then pick “This PC” on the Generate page. There is no account and no daily limit. The generator process starts when
+        you press Generate, loads the model (this takes a while each time), makes the shape and then closes, so the GPU is only used while a model
+        is being made. Local mode produces untextured shapes: Hunyuan3D texturing needs about 21 GB of GPU memory, more than consumer cards have.
+        Speed depends on your GPU and system memory; close games and other GPU-heavy apps while generating.
+      </p>
       <h2>Getting good results</h2>
       <ul>
         <li>One object per image, fully in frame, not cropped.</li>

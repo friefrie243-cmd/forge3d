@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Forge3D",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "identifier": "app.forge3d.desktop",
   "build": {
     "frontendDist": "../dist",
@@ -22,20 +22,38 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' ipc: http://ipc.localhost https://*.hf.space https://huggingface.co https://raw.githubusercontent.com; worker-src 'self' blob:"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:* https://*.hf.space https://huggingface.co https://raw.githubusercontent.com; worker-src 'self' blob:"
     }
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "msi"],
+    "targets": [
+      "nsis",
+      "msi"
+    ],
     "shortDescription": "Image to textured 3D models",
-    "longDescription": "Turn a reference image into a textured, game-ready 3D model. Generation runs on remote Hugging Face GPUs using Tencent Hunyuan 3D 2.1.",
+    "longDescription": "Turn a reference image into a 3D model. Generate on free remote Hugging Face GPUs, or on your own NVIDIA GPU with Tencent Hunyuan 3D 2.1.",
     "copyright": "Forge3D. Uses Tencent Hunyuan 3D 2.1 under the Tencent Hunyuan 3D 2.1 Community License.",
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
-    "resources": { "../NOTICE.txt": "NOTICE.txt", "../public/LICENSE-Hunyuan3D-2.1.txt": "LICENSE-Hunyuan3D-2.1.txt" },
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "resources": {
+      "../NOTICE.txt": "NOTICE.txt",
+      "../public/LICENSE-Hunyuan3D-2.1.txt": "LICENSE-Hunyuan3D-2.1.txt",
+      "resources/local": "resources/local"
+    },
     "windows": {
-      "webviewInstallMode": { "type": "downloadBootstrapper" },
-      "nsis": { "installMode": "currentUser", "displayLanguageSelector": false }
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false
+      }
     }
   }
 }

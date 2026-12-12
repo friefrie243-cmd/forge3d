@@ -3,6 +3,8 @@
 
 import { useSyncExternalStore } from 'react';
 import { HunyuanSpaceEngine, SpaceError } from '../engine/hunyuanSpace';
+import { LocalEngine } from '../engine/local';
+import { isDesktop } from './download';
 import type { GenerationSettings, JobUpdate } from '../engine/types';
 import { db, type Asset } from './db';
 import { thumbnail } from './model';
@@ -12,6 +14,7 @@ export interface JobState {
   id: string;
   name: string;
   textured: boolean;
+  engine: 'cloud' | 'local';
   update: JobUpdate;
   startedAt: number;
   runningSince?: number;
@@ -20,8 +23,11 @@ export interface JobState {
   input?: { image: Blob; settings: GenerationSettings; name: string; sourceThumb?: string };
 }
 
+export const activeEngineKind = (): 'cloud' | 'local' => (isDesktop() && settingsStore.get().engine === 'local' ? 'local' : 'cloud');
+
 export function makeEngine() {
   const s = settingsStore.get();
+  if (activeEngineKind() === 'local') return new LocalEngine();
   return new HunyuanSpaceEngine(s.spaceUrl, 'Hunyuan3D 2.1 on Hugging Face ZeroGPU', () => settingsStore.get().hfToken.trim() || null);
 }
 
@@ -38,11 +44,12 @@ const patch = (id: string, p: Partial<JobState>) => {
 
 export async function runJob(image: Blob, settings: GenerationSettings, name: string, sourceThumb?: string) {
   abort?.abort();
+  if (activeEngineKind() === 'local') settings = { ...settings, textured: false }; // local mode makes shapes only
   const ctl = new AbortController();
   abort = ctl;
   const id = crypto.randomUUID();
   const startedAt = Date.now();
-  set({ id, name, textured: settings.textured, update: { phase: 'uploading' }, startedAt, input: { image, settings, name, sourceThumb } });
+  set({ id, name, textured: settings.textured, engine: activeEngineKind(), update: { phase: activeEngineKind() === 'local' ? 'queued' : 'uploading' }, startedAt, input: { image, settings, name, sourceThumb } });
   await db.putJob({ id, createdAt: startedAt, status: 'running', textured: settings.textured, settings, sourceThumb });
   const engine = makeEngine();
   try {

@@ -1,11 +1,11 @@
 {
   "name": "forge3d",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "prebuild": "node scripts/fetch-notices.mjs",
+    "prebuild": "node scripts/fetch-notices.mjs && node scripts/vendor-hy3dshape.mjs",
     "icons": "tauri icon public/icon.svg",
     "tauri": "tauri"
   },

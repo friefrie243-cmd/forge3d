@@ -9,3 +9,7 @@ public/Notice-Hunyuan3D-2.1.txt
 src-tauri/icons
 src-tauri/Cargo.lock
 package-lock.json
+__pycache__/
+src-tauri/resources/local/hy3dshape/
+src-tauri/resources/local/LICENSE-Hunyuan3D-2.1.txt
+src-tauri/resources/local/Notice-Hunyuan3D-2.1.txt

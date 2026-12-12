@@ -232,3 +232,10 @@ input[type=range] { padding: 0; min-height: 28px; border: 0; background: none; a
 
 .foot { border-top: 1px solid var(--line); padding: 20px 28px; color: var(--ink3); font-size: 12.5px; display: flex; flex-direction: column; gap: 4px; }
 .foot a { color: var(--ink2); }
+
+/* local setup progress */
+.setup-progress { display: grid; gap: 8px; margin: 8px 0 12px; }
+.setup-progress .bar { height: 8px; border-radius: 99px; background: var(--line, #2a2a2e); overflow: hidden; }
+.setup-progress .bar > div { height: 100%; background: var(--accent, #ff7a3d); transition: width 0.4s ease; }
+.setup-log { margin: 0; padding: 10px 12px; border-radius: 8px; background: rgba(0, 0, 0, 0.35); font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; word-break: break-word; max-height: 140px; overflow: auto; color: var(--muted, #a1a1aa); }
+.seg button:disabled { opacity: 0.45; cursor: not-allowed; }
