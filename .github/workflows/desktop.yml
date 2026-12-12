@@ -28,7 +28,7 @@ jobs:
           releaseName: Forge3D v__VERSION__
           releaseBody: |
             Windows installer for Forge3D. Download `Forge3D_*_x64-setup.exe` and run it.
-            Generation runs on remote Hugging Face GPUs; nothing heavy runs on your PC.
+            Generate on free remote Hugging Face GPUs, or set up unlimited local generation on your own NVIDIA GPU in Settings, This PC.
             Windows may show a SmartScreen warning because the installer is not code-signed: choose "More info", then "Run anyway".
           releaseDraft: false
           prerelease: false
