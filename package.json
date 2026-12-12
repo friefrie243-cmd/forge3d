@@ -6,7 +6,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "prebuild": "node scripts/fetch-notices.mjs",
-    "icons": "tauri icon public/icon.svg"
+    "icons": "tauri icon public/icon.svg",
+    "tauri": "tauri"
   },
   "dependencies": {
     "@tauri-apps/api": "2.13.0",
