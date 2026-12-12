@@ -281,7 +281,7 @@ function JobStatus() {
       {u.message && !failed && <div className="status-log">{u.message}</div>}
       {failed && job.error && (
         <div className="status-error">
-          <p>{explain(job.error.kind, job.error.message)}</p>
+          <p>{explain(job.error.kind, job.error.message, job.engine)}</p>
           <div className="row">
             {job.input && job.error.kind !== 'cancelled' && (
               <button className="btn primary small" onClick={() => runJob(job.input!.image, job.input!.settings, job.input!.name, job.input!.sourceThumb)}>Retry</button>
@@ -294,7 +294,8 @@ function JobStatus() {
   );
 }
 
-function explain(kind: string, msg: string) {
+function explain(kind: string, msg: string, engine?: 'cloud' | 'local') {
+  if (engine === 'local' && kind === 'cancelled') return 'Cancelled. The local generator was stopped and your GPU is free again.';
   if (kind === 'quota') return `Out of free GPU time for now. Hugging Face resets the daily allowance 24 hours after your first use. Details: ${msg}`;
   if (kind === 'auth') return 'Hugging Face rejected the token. Check it in Settings.';
   if (kind === 'cancelled') return 'Cancelled. A job that had already reached the GPU may still have used some quota.';

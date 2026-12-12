@@ -12,6 +12,7 @@ Every line meant for the app starts with "@@ " followed by one JSON object.
 """
 
 import argparse
+import faulthandler
 import hashlib
 import io
 import json
@@ -34,6 +35,11 @@ WEIGHTS = {
     'config.yaml': (2078, None),
     'model.fp16.ckpt': (7366389768, '6b519fc7242f78e9b5f47ea4d55668fe3d944a2d27332f4ca68d29a6ff603f5e'),
 }
+
+
+def log(msg):
+    sys.stderr.write(time.strftime('%H:%M:%S ') + msg + '\n')
+    sys.stderr.flush()
 
 
 def emit(kind, **data):
@@ -150,6 +156,7 @@ class Generator:
         self.lock = threading.Lock()
         self.cancel = threading.Event()
         self.results = {}
+        self.dit_sd = None
 
     def load(self):
         try:
@@ -172,26 +179,39 @@ class Generator:
             with open(os.path.join(d, 'config.yaml')) as f:
                 config = yaml.safe_load(f)
 
-            # Build the networks directly in half precision so system RAM holds one copy of the
-            # weights (about 7 GB) instead of a float32 copy (about 14 GB).
-            torch.set_default_dtype(torch.float16)
-            try:
-                model = instantiate_from_config(config['model'])
-                vae = instantiate_from_config(config['vae'])
-                conditioner = instantiate_from_config(config['conditioner'])
-            finally:
-                torch.set_default_dtype(torch.float32)
-
             ckpt_path = os.path.join(d, 'model.fp16.ckpt')
+            log('reading checkpoint (memory-mapped)')
             try:
                 ckpt = torch.load(ckpt_path, map_location='cpu', weights_only=True, mmap=True)
             except RuntimeError:
+                log('memory-mapping not possible, reading the whole file')
                 ckpt = torch.load(ckpt_path, map_location='cpu', weights_only=True)
-            model.load_state_dict(ckpt['model'])
-            vae.load_state_dict(ckpt['vae'], strict=False)
+
+            # The 3.3B diffusion model and the image encoder are created as empty shells and then
+            # pointed directly at the memory-mapped half-precision weights (assign=True). That avoids a
+            # second 7 GB copy in RAM and skips random initialisation, which matters on 16 GB PCs.
+            log('building diffusion model')
+            with torch.device('meta'):
+                model = instantiate_from_config(config['model'])
+                conditioner = instantiate_from_config(config['conditioner'])
+            model.load_state_dict(ckpt['model'], assign=True)
+            self.dit_sd = ckpt['model']  # stays memory-mapped; used to re-point the model after each run
             if 'conditioner' in ckpt:
-                conditioner.load_state_dict(ckpt['conditioner'])
+                conditioner.load_state_dict(ckpt['conditioner'], assign=True)
+            log('building shape decoder')
+            torch.set_default_dtype(torch.float16)
+            try:
+                vae = instantiate_from_config(config['vae'])  # small; has computed buffers, so built normally
+            finally:
+                torch.set_default_dtype(torch.float32)
+            vae.load_state_dict(ckpt['vae'], strict=False)
             del ckpt
+            leftovers = [n for m in (model, conditioner) for n, t in list(m.named_parameters()) + list(m.named_buffers()) if t.is_meta]
+            if leftovers:
+                raise RuntimeError(f'weights missing for: {leftovers[:5]}')
+            model.to(dtype=torch.float16)
+            conditioner.to(dtype=torch.float16)
+            log('model ready on CPU')
 
             pipe = Hunyuan3DDiTFlowMatchingPipeline(
                 vae=vae,
@@ -204,21 +224,132 @@ class Generator:
                 from_pretrained_kwargs=dict(model_path=REPO, subfolder=SUBFOLDER, use_safetensors=False,
                                             variant='fp16', dtype=torch.float16, device=device),
             )
-            if device == 'cuda':
-                # Keep only the part that is currently running on the GPU (image encoder, then the
-                # 3.3B diffusion model, then the shape decoder). Fits 8 GB cards.
-                pipe.enable_model_cpu_offload(device='cuda')
-                pipe.device = torch.device('cuda')
+            if device == 'cuda' or os.environ.get('FORGE_OFFLOAD_DEVICE'):
+                self._install_offload(pipe, model, conditioner, vae)
             pipe.enable_flashvdm(mc_algo='mc')
             self.pipe = pipe
             self.rembg = BackgroundRemover()
             self.state = 'ready'
+            log(f'loaded in {time.time() - t0:.1f}s on {device}')
             emit('loaded', seconds=round(time.time() - t0, 1), device=device, gpu=self.gpu)
         except Exception as e:  # reported to the app, never hidden
             self.state = 'error'
             self.error = f'{type(e).__name__}: {e}'
             traceback.print_exc()
             emit('error', message=self.error)
+
+    def _install_offload(self, pipe, model, conditioner, vae):
+        """Keep only the running part on the GPU, without ever copying the 6.6 GB model back into RAM.
+
+        image encoder (0.6 GB) -> diffusion model (6.6 GB, loaded straight from the memory-mapped
+        checkpoint) -> shape decoder (0.6 GB). When the decoder starts, the diffusion model's GPU copy
+        is simply dropped; the next run re-points it at the mapped file.
+        """
+        import torch
+        cuda = torch.device(os.environ.get('FORGE_OFFLOAD_DEVICE', 'cuda'))  # override only for tests
+
+        def to_cuda(x):
+            if isinstance(x, torch.Tensor):
+                return x.to(cuda)
+            if isinstance(x, dict):
+                return {k: to_cuda(v) for k, v in x.items()}
+            if isinstance(x, (list, tuple)):
+                return type(x)(to_cuda(v) for v in x)
+            return x
+
+        def before_conditioner(mod, args, kwargs):
+            mod.to(cuda)
+            return to_cuda(args), to_cuda(kwargs)
+
+        blocks = model.blocks  # the 21 transformer blocks hold almost all of the 3.3B parameters
+        state = {'placed': False, 'streamed': []}
+        reserve = int(float(os.environ.get('FORGE_VRAM_RESERVE_GB', '1.2')) * 2**30)
+
+        def free_vram():
+            if os.environ.get('FORGE_VRAM_BUDGET_MB'):  # tests only
+                return int(os.environ['FORGE_VRAM_BUDGET_MB']) * 2**20 + reserve
+            torch.cuda.synchronize()
+            free, total = torch.cuda.mem_get_info()
+            # On Windows the driver reports free memory without counting other apps reliably, and
+            # over-allocating silently spills into shared system memory (very slow). Never plan for more
+            # than the card size minus 2 GB for Windows and other apps.
+            cap = total - int(float(os.environ.get('FORGE_VRAM_OTHER_APPS_GB', '2.0')) * 2**30) - torch.cuda.memory_allocated()
+            log(f'GPU memory: driver reports {free / 2**30:.1f} GB free of {total / 2**30:.1f} GB; planning with {min(free, cap) / 2**30:.1f} GB')
+            return min(free, cap)
+
+        def nbytes(m):
+            return sum(t.numel() * t.element_size() for t in list(m.parameters()) + list(m.buffers()))
+
+        def place_model():
+            # Put as many blocks on the GPU as fit in the memory that is actually free (games and other
+            # apps use VRAM too); the rest stay in RAM and are streamed in for each step. Overflowing
+            # into Windows' shared GPU memory instead makes every step many times slower.
+            conditioner.to('cpu')
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+            if next(model.parameters()).is_meta:
+                model.load_state_dict(self.dit_sd, assign=True)
+            t0 = time.time()
+            for name, child in model.named_children():
+                if child is not blocks:
+                    child.to(cuda)
+            for prm in model.parameters(recurse=False):
+                prm.data = prm.data.to(cuda)
+            budget = free_vram() - reserve
+            streamed = []
+            for b in blocks:
+                size = nbytes(b)
+                if size <= budget:
+                    b.to(cuda)
+                    budget -= size
+                else:
+                    b._forge_cpu = [(t, t.data) for t in list(b.parameters()) + list(b.buffers())]
+                    streamed.append(b)
+            state['streamed'] = streamed
+            state['placed'] = True
+            log(f'diffusion model placed in {time.time() - t0:.1f}s: {len(blocks) - len(streamed)} of {len(blocks)} blocks on the GPU, {len(streamed)} streamed from RAM')
+
+        def stream_in(b, args, kwargs):
+            if getattr(b, '_forge_cpu', None) is not None:
+                for t, cpu in b._forge_cpu:
+                    t.data = cpu.to(cuda, non_blocking=True)
+            return None
+
+        def stream_out(b, args, kwargs, out):
+            if getattr(b, '_forge_cpu', None) is not None:
+                for t, cpu in b._forge_cpu:
+                    t.data = cpu
+            return None
+
+        for b in blocks:
+            b.register_forward_pre_hook(stream_in, with_kwargs=True)
+            b.register_forward_hook(stream_out, with_kwargs=True)
+
+        def before_model(mod, args, kwargs):
+            if not state['placed']:
+                place_model()
+            return to_cuda(args), to_cuda(kwargs)
+
+        def drop_model():
+            for b in state['streamed']:
+                b._forge_cpu = None
+            state['streamed'] = []
+            if state['placed']:
+                model.to('meta')  # drop the GPU copy; weights stay in the memory-mapped file
+                state['placed'] = False
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+
+        def before_vae(mod, args, kwargs):
+            drop_model()
+            mod.to(cuda)
+            return to_cuda(args), to_cuda(kwargs)
+
+        conditioner.register_forward_pre_hook(before_conditioner, with_kwargs=True)
+        model.register_forward_pre_hook(before_model, with_kwargs=True)
+        vae.register_forward_pre_hook(before_vae, with_kwargs=True)
+        pipe.device = cuda
+        self._release = lambda: (vae.to('cpu'), conditioner.to('cpu'), drop_model())
 
     def generate(self, image_bytes, p, send):
         import torch
@@ -229,6 +360,7 @@ class Generator:
         with self.lock:
             self.cancel.clear()
             t0 = time.time()
+            log('generation started')
             image = Image.open(io.BytesIO(image_bytes))
             image.load()
             if p['remove_bg'] or image.mode == 'RGB':
@@ -237,9 +369,14 @@ class Generator:
 
             steps = p['steps']
 
+            last = [time.time()]
+
             def on_step(i, _t, _out):
                 if self.cancel.is_set():
                     raise Cancelled()
+                now = time.time()
+                log(f'step {i + 1}/{steps} {now - last[0]:.2f}s')
+                last[0] = now
                 send({'type': 'step', 'i': i + 1, 'n': steps})
 
             send({'type': 'stage', 'stage': 'shape'})
@@ -264,8 +401,9 @@ class Generator:
                 mesh = FaceReducer()(mesh, max_facenum=p['faces'])
             buf = io.BytesIO()
             mesh.export(buf, file_type='glb')
-            if torch.cuda.is_available():
-                torch.cuda.empty_cache()
+            if getattr(self, '_release', None):
+                self._release()
+            log(f'generation finished in {time.time() - t0:.1f}s')
             rid = uuid.uuid4().hex
             self.results = {rid: buf.getvalue()}  # keep only the latest result
             send({'type': 'done', 'id': rid, 'faces': int(mesh.faces.shape[0]),
@@ -367,8 +505,12 @@ def make_handler(gen, server_ref):
             try:
                 if gen.state == 'loading':
                     send({'type': 'stage', 'stage': 'loading'})
+                    waited = 0.0
                     while gen.state == 'loading':
                         time.sleep(0.5)
+                        waited += 0.5
+                        if waited % 5 == 0:
+                            send({'type': 'heartbeat'})
                 if gen.state != 'ready':
                     send({'type': 'error', 'message': gen.error or 'model failed to load'})
                 else:
@@ -411,6 +553,7 @@ def main():
     ap.add_argument('--serve', action='store_true')
     ap.add_argument('--port', type=int, default=0)
     a = ap.parse_args()
+    faulthandler.enable()  # native crashes print a traceback to stderr (generator.log)
     os.environ.setdefault('U2NET_HOME', os.path.join(a.root, 'models', 'u2net'))
     os.environ.setdefault('HF_HUB_DISABLE_TELEMETRY', '1')
     try:
