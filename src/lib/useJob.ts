@@ -44,7 +44,6 @@ const patch = (id: string, p: Partial<JobState>) => {
 
 export async function runJob(image: Blob, settings: GenerationSettings, name: string, sourceThumb?: string) {
   abort?.abort();
-  if (activeEngineKind() === 'local') settings = { ...settings, textured: false }; // local mode makes shapes only
   const ctl = new AbortController();
   abort = ctl;
   const id = crypto.randomUUID();

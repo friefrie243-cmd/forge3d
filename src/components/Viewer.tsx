@@ -173,7 +173,7 @@ export function Viewer({ glb, onInfo, compact }: { glb: Blob | null; onInfo?: (i
       let m: THREE.Material | THREE.Material[] = orig;
       if (look === 'clay') m = new THREE.MeshStandardMaterial({ color: 0xc9c4ba, roughness: 0.75, metalness: 0 });
       else if (look === 'normals') m = new THREE.MeshNormalMaterial();
-      else if (look === 'basecolor') m = new THREE.MeshBasicMaterial({ map: src.map ?? null, color: src.map ? 0xffffff : src.color });
+      else if (look === 'basecolor') m = new THREE.MeshBasicMaterial({ map: src.map ?? null, color: src.map ? 0xffffff : src.color, vertexColors: src.vertexColors });
       else if (look === 'metallic' || look === 'roughness') {
         // glTF packs metallic in B and roughness in G of one texture; show the requested channel as grayscale
         const tex = look === 'metallic' ? src.metalnessMap : src.roughnessMap;

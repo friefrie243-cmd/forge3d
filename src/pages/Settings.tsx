@@ -103,8 +103,8 @@ function ThisPC() {
       <h2>This PC (unlimited local generation)</h2>
       <p>
         Generates 3D shapes with Tencent Hunyuan3D 2.1 on your own NVIDIA GPU: no account, no daily limit. The generator starts only when you press
-        Generate and closes when the model is done, so your GPU is free the rest of the time. Local mode makes untextured shapes; texturing needs
-        about 21 GB of GPU memory, so textured models still use the Cloud GPU.
+        Generate and closes when the model is done, so your GPU is free the rest of the time. Local models can be coloured from your image in
+        about a second; full AI PBR texturing needs about 21 GB of GPU memory, so that still uses the Cloud GPU.
       </p>
       <p className="note">
         Needs an NVIDIA GPU with 8 GB or more and an up-to-date driver. One-time setup downloads about 15 GB (private Python, PyTorch with CUDA,

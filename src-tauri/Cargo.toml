@@ -1,6 +1,6 @@
 [package]
 name = "forge3d"
-version = "0.2.2"
+version = "0.3.0"
 description = "Forge3D desktop app: image to textured 3D models"
 edition = "2021"
 

@@ -1,6 +1,6 @@
 {
   "name": "forge3d",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

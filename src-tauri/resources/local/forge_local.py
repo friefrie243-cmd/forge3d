@@ -399,14 +399,24 @@ class Generator:
             mesh = DegenerateFaceRemover()(mesh)
             if p['faces'] > 0 and mesh.faces.shape[0] > p['faces']:
                 mesh = FaceReducer()(mesh, max_facenum=p['faces'])
-            buf = io.BytesIO()
-            mesh.export(buf, file_type='glb')
+            white = io.BytesIO()
+            mesh.export(white, file_type='glb')
+            colored = None
+            color_info = None
+            if p['color']:
+                send({'type': 'stage', 'stage': 'color'})
+                from colorize import colorize, export_glb
+                tc = time.time()
+                cmesh, color_info = colorize(mesh.copy(), image)
+                colored = export_glb(cmesh)
+                log(f"colouring {time.time() - tc:.1f}s, matched view {color_info['view']} (IoU {color_info['iou']})")
             if getattr(self, '_release', None):
                 self._release()
             log(f'generation finished in {time.time() - t0:.1f}s')
             rid = uuid.uuid4().hex
-            self.results = {rid: buf.getvalue()}  # keep only the latest result
-            send({'type': 'done', 'id': rid, 'faces': int(mesh.faces.shape[0]),
+            self.results = {rid: colored if colored is not None else white.getvalue(), rid + '-white': white.getvalue()}  # latest only
+            send({'type': 'done', 'id': rid, 'white_id': rid + '-white', 'colored': colored is not None,
+                  'color_view': color_info, 'faces': int(mesh.faces.shape[0]),
                   'vertices': int(mesh.vertices.shape[0]), 'seconds': round(time.time() - t0, 1),
                   'seed': p['seed']})
 
@@ -488,6 +498,7 @@ def make_handler(gen, server_ref):
                 'seed': num('seed', 1234, 0, 2**31 - 1),
                 'faces': num('faces', 0, 0, 2000000),
                 'remove_bg': q.get('removeBg', '1') == '1',
+                'color': q.get('color', '0') == '1',
             }
 
             self.send_response(200)

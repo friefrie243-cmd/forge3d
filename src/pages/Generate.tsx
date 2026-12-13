@@ -5,6 +5,7 @@ import { AssetPanel } from '../components/AssetPanel';
 import { settingsStore, useSettings } from '../lib/settings';
 import { isDesktop } from '../lib/download';
 import { refreshLocal, useLocal } from '../lib/local';
+import { prewarmLocalGenerator } from '../engine/local';
 import { cancelJob, clearJob, runJob, useJob } from '../lib/useJob';
 
 const ACCEPT = ['image/png', 'image/jpeg', 'image/webp'];
@@ -34,7 +35,11 @@ export function Generate() {
   useEffect(() => {
     if (desktop) void refreshLocal();
   }, [desktop]);
-  const textured = s.textured && !local;
+  const textured = s.textured;
+  const localReady = local && !!localInfo?.installed;
+  useEffect(() => {
+    if (localReady) prewarmLocalGenerator();
+  }, [localReady, file]);
 
   useEffect(() => {
     if (!file) return setPreview(null);
@@ -67,7 +72,7 @@ export function Generate() {
       setProblem('Generating on this PC needs a one-time setup. Open Settings, This PC, and press Set up.');
       return;
     }
-    if (textured && !hasToken) {
+    if (textured && !local && !hasToken) {
       setProblem('Textured models need your free Hugging Face account connected in Settings. Anonymous GPU time (2 minutes a day) is too short for texturing.');
       return;
     }
@@ -143,12 +148,14 @@ export function Generate() {
         <div className="field">
           <span>Output</span>
           <div className="seg wide">
-            <button className={textured ? 'on' : ''} disabled={local} onClick={() => setS({ ...s, textured: true })}>Textured (PBR)</button>
+            <button className={textured ? 'on' : ''} onClick={() => setS({ ...s, textured: true })}>{local ? 'Coloured (fast)' : 'Textured (PBR)'}</button>
             <button className={!textured ? 'on' : ''} onClick={() => setS({ ...s, textured: false })}>Geometry only</button>
           </div>
           <small>
             {local
-              ? 'This PC makes untextured shapes. Hunyuan3D texturing needs about 21 GB of GPU memory; switch to Cloud GPU for textured models.'
+              ? textured
+                ? 'Shape on your GPU, then colours projected from your image (about a second). The side shown in the image is sharp; hidden sides get softened colours. For full AI PBR textures use Cloud GPU.'
+                : 'Untextured mesh from your GPU.'
               : textured
                 ? 'Shape, then PBR textures: base color, metallic, roughness. About 2 minutes of GPU time.'
                 : 'Untextured mesh. About 20 seconds of GPU time.'}

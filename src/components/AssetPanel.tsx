@@ -86,7 +86,7 @@ export function AssetPanel({ asset, compact }: { asset: Asset; compact?: boolean
     <div className={`panel ${compact ? 'compact' : ''}`}>
       <dl className="facts">
         <div><dt>Created</dt><dd>{new Date(asset.createdAt).toLocaleString()}</dd></div>
-        <div><dt>Format</dt><dd>GLB (glTF 2.0 binary){asset.textured ? ', PBR' : ', untextured'}</dd></div>
+        <div><dt>Format</dt><dd>GLB (glTF 2.0 binary){asset.stats?.coloring ? ', vertex colours from image' : asset.textured ? ', PBR' : ', untextured'}</dd></div>
         <div><dt>Triangles</dt><dd>{info ? info.triangles.toLocaleString() : '…'}</dd></div>
         <div><dt>Vertices</dt><dd>{info ? info.vertices.toLocaleString() : '…'}</dd></div>
         <div><dt>File size</dt><dd>{fmtBytes(asset.sizeBytes)}</dd></div>
@@ -109,7 +109,7 @@ export function AssetPanel({ asset, compact }: { asset: Asset; compact?: boolean
           <button className="btn primary small" onClick={() => downloadAs('glb', 'original')} disabled={!!busy}>GLB</button>
           <button className="btn ghost small" onClick={() => downloadAs('gltf', 'original')} disabled={!!busy}>glTF</button>
           <button className="btn ghost small" onClick={() => downloadAs('obj', 'original')} disabled={!!busy}>OBJ</button>
-          {asset.textured && <button className="btn ghost small" onClick={textures} disabled={!!busy}>Textures (PNG)</button>}
+          {asset.textured && !asset.stats?.coloring && <button className="btn ghost small" onClick={textures} disabled={!!busy}>Textures (PNG)</button>}
           <button className="btn ghost small" onClick={pkg} disabled={!!busy}>Full package (.zip)</button>
         </div>
         <small>FBX is not offered: there is no reliable in-browser FBX writer. Blender imports GLB directly (File, Import, glTF 2.0).</small>
